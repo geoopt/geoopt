@@ -872,8 +872,12 @@ def lorentz_dispersion(
         mean squared Lorentz tangent norm
     """
     reducedim = _default_reducedim(x, reducedim, dim)
-    u = _logmap(mean, x, k=k, dim=dim)
-    sqnorm = _inner(u, u, keepdim=False, dim=dim).clamp_min(0.0)
+    if len(reducedim) > 0 and mean.dim() == x.dim() - len(reducedim):
+        for d in reducedim:
+            mean = mean.unsqueeze(d)
+    dim_neg = (dim % x.dim()) - x.dim()
+    u = _logmap(mean, x, k=k, dim=dim_neg)
+    sqnorm = _inner(u, u, keepdim=False, dim=dim_neg).clamp_min(0.0)
     reducedim = _reducedim_without_manifold(reducedim, x.dim(), dim)
     if len(reducedim) > 0:
         sqnorm = sqnorm.mean(dim=reducedim, keepdim=keepdim)
