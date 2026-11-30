@@ -1,7 +1,4 @@
-# This workflow will install Python dependencies, run tests and lint with a variety of Python versions
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
-
-name: Python package
+name: Test
 
 on:
   push:
@@ -9,49 +6,69 @@ on:
     paths:
       - "**.py"
       - "pyproject.toml"
+      - "**.nix"
       - ".github/workflows/testing.yml"
   pull_request:
     branches: [ master ]
     paths:
       - "**.py"
       - "pyproject.toml"
+      - "**.nix"
       - ".github/workflows/testing.yml"
   schedule:
     - cron: "0 0 * * 0"
 
 jobs:
-  test:
+  # Primary job: build + test via nix against current nixpkgs-unstable
+  # (rolling channel keeps CI honest; no lock file to go stale).
+  nix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+    - uses: DeterminateSystems/nix-installer-action@v23
+    - name: Build and test
+      run: nix-build -I nixpkgs=channel:nixpkgs-unstable
+    - name: Build sdist and wheel
+      run: nix-build dist.nix -I nixpkgs=channel:nixpkgs-unstable
+
+  # Compatibility job: verify the declared dependency floors against PyPI.
+  pip:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ['3.11']
-        pytorch-version: ['2.0.1']
+        include:
+          - python-version: "3.10"
+            torch-version: "2.6.0"  # declared floor
+          - python-version: "3.13"
+            torch-version: "2.15.0"  # latest
     env:
-      PYTORCH_VERSION: ${{ matrix.pytorch-version }}
+      PYTORCH_VERSION: ${{ matrix.torch-version }}
     steps:
-    - uses: actions/checkout@v3
-    - name: Setup Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
+    - uses: actions/checkout@v7
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
         cache: "pip"
         cache-dependency-path: "pyproject.toml"
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip wheel setuptools
+        python -m pip install --upgrade pip wheel
+        pip install torch==${{ matrix.torch-version }} --index-url https://download.pytorch.org/whl/cpu
         pip install -e ."[dev]"
-        pip install torch==${{ matrix.pytorch-version }} "numpy<2"
-
     - name: Run info
-      run: |
-        which python && python --version && python -c 'import torch; print("torch", torch.__version__)'
-    - name: Run Linters
-      run: make lint
-    - name: Run Tests
-      run: |
-        pytest -v geoopt tests --durations=0 --doctest-modules --cov geoopt --cov-report=xml --cov-report term
+      run: python -c 'import torch; print("torch", torch.__version__)'
+    - name: Lint
+      run: ruff check geoopt
+    - name: Docs
+      run: make sphinx-check
+    - name: Test
+      run: pytest -v geoopt tests --doctest-modules --durations=0 --cov geoopt --cov-report=xml --cov-report=term
     - name: Coveralls
-      uses: codecov/codecov-action@v4.3.0
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         env_vars: PYTORCH_VERSION

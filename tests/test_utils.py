@@ -46,7 +46,7 @@ def test_pickle2():
     p = geoopt.ManifoldParameter(t, manifold=geoopt.Sphere())
     with tempfile.TemporaryDirectory() as path:
         torch.save(p, os.path.join(path, "tens.t7"))
-        p1 = torch.load(os.path.join(path, "tens.t7"))
+        p1 = torch.load(os.path.join(path, "tens.t7"), weights_only=False)
     assert isinstance(p1, geoopt.ManifoldParameter)
     assert p.stride() == p1.stride()
     assert p.storage_offset() == p1.storage_offset()
@@ -62,7 +62,7 @@ def test_pickle3():
     p = geoopt.ManifoldParameter(t, manifold=sub_sphere)
     with tempfile.TemporaryDirectory() as path:
         torch.save(p, os.path.join(path, "tens.t7"))
-        p1 = torch.load(os.path.join(path, "tens.t7"))
+        p1 = torch.load(os.path.join(path, "tens.t7"), weights_only=False)
     assert isinstance(p1, geoopt.ManifoldParameter)
     assert p.stride() == p1.stride()
     assert p.storage_offset() == p1.storage_offset()
