@@ -80,13 +80,15 @@ class Lorentz(Manifold):
         return math.cdist(X, Y, k=self.k)
 
     def norm(
-        self, x: torch.Tensor, u: torch.Tensor = None, *, keepdim=False, dim=-1
+        self, x: torch.Tensor = None, u: torch.Tensor = None, *, keepdim=False, dim=-1
     ) -> torch.Tensor:
         # The Minkowski norm of a tangent vector does not depend on the point.
-        # Accept both ``norm(x, u)`` (the :class:`Manifold` signature, used e.g.
-        # by :class:`Scaled`) and the historical ``norm(u)``.
+        # Accept ``norm(x, u)`` (the :class:`Manifold` signature, used e.g.
+        # by :class:`Scaled`) as well as the historical ``norm(u)`` and ``norm(u=u)``.
         if u is None:
             u = x
+        if u is None:
+            raise TypeError("norm() missing required tangent vector 'u'")
         return math.norm(u, keepdim=keepdim, dim=dim)
 
     def egrad2rgrad(self, x: torch.Tensor, u: torch.Tensor, *, dim=-1) -> torch.Tensor:

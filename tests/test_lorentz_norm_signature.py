@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 import geoopt
@@ -18,6 +19,9 @@ def test_norm_accepts_point_and_vector():
     torch.testing.assert_close(manifold.norm(x, u, keepdim=True), expected[..., None])
     # the historical single-argument form keeps working
     torch.testing.assert_close(manifold.norm(u), expected)
+    torch.testing.assert_close(manifold.norm(u=u), expected)
+    with pytest.raises(TypeError):
+        manifold.norm()
 
 
 def test_scaled_lorentz_norm():
