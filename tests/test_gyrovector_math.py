@@ -129,6 +129,25 @@ def test_artanh_grad(logunif_input):
     assert torch.isfinite(logunif_input.grad).all()
 
 
+def test_artanh_float64_not_capped_at_float32_limit():
+    # distances up to ~24 are reachable in float64; the old 1e-7 clamp capped
+    # artanh at ~8.4 and gave a zero gradient beyond it
+    x = torch.tensor([1 - 1e-9, -(1 - 1e-9)], dtype=torch.float64, requires_grad=True)
+    y = stereographic.math.artanh(x)
+    y.sum().backward()
+    expected = torch.atanh(x.detach())
+    assert torch.allclose(y.detach(), expected)
+    assert (y.detach().abs() > 9).all()
+    assert (x.grad != 0).all()
+
+
+def test_artanh_float32_stays_finite_at_boundary():
+    x = torch.tensor([1.0, -1.0], dtype=torch.float32, requires_grad=True)
+    y = stereographic.math.artanh(x)
+    y.sum().backward()
+    assert torch.isfinite(y).all()
+
+
 def test_arsinh_grad(logunif_input):
     stereographic.math.arsinh(logunif_input).sum().backward()
     assert torch.isfinite(logunif_input.grad).all()
