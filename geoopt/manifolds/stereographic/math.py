@@ -39,7 +39,7 @@ def artanh(x: torch.Tensor):
     # with zero gradient. So use a tighter guard there.
     eps = 1e-15 if x.dtype == torch.float64 else 1e-7
     x = x.clamp(-1 + eps, 1 - eps)
-    return (torch.log(1 + x).sub(torch.log(1 - x))).mul(0.5)
+    return torch.atanh(x)
 
 
 @torch.jit.script
