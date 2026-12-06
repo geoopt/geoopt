@@ -142,9 +142,7 @@ class Scaled(Manifold):
                     attribute = self.base.__getattr__(item)
                 else:
                     attribute = self.base.__getattribute__(item)
-                if isinstance(attribute, types.MethodType) and isinstance(
-                    attribute.__self__, Manifold
-                ):
+                if isinstance(attribute, types.MethodType) and attribute.__self__ is self.base:
                     return types.MethodType(rescale(attribute.__func__, ScalingInfo()), self)
                 return attribute
             except AttributeError as e:
@@ -152,8 +150,15 @@ class Scaled(Manifold):
 
     def _wrap_manifold_tensor(self, tensor):
         if isinstance(tensor, geoopt.ManifoldTensor) and tensor.manifold is self.base:
-            # Keep the base result's metadata and autograd history intact.
-            tensor = tensor.as_subclass(type(tensor))
+            if tensor.is_leaf:
+                # A separate leaf keeps base metadata intact without creating a view.
+                tensor = torch.Tensor._make_subclass(type(tensor), tensor, tensor.requires_grad)
+            else:
+                # Keep differentiable sampler outputs connected without making them views.
+                result = torch.Tensor._make_subclass(type(tensor), torch.empty_like(tensor), False)
+                result.copy_(tensor)
+                result.requires_grad_(tensor.requires_grad)
+                tensor = result
             tensor.manifold = self
         return tensor
 
@@ -200,6 +205,14 @@ class Scaled(Manifold):
         **kwargs,
     ) -> torch.Tensor:
         return self.base.inner(x, u, v, keepdim=keepdim, **kwargs)
+
+    def component_inner(
+        self, x: torch.Tensor, u: torch.Tensor, v: torch.Tensor = None
+    ) -> torch.Tensor:
+        return self.base.component_inner(x, u, v)
+
+    def unpack_tensor(self, tensor: torch.Tensor) -> Union[torch.Tensor, Tuple[torch.Tensor]]:
+        return self.base.unpack_tensor(tensor)
 
     def norm(
         self, x: torch.Tensor, u: torch.Tensor, *, keepdim=False, **kwargs

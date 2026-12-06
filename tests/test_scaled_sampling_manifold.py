@@ -54,6 +54,8 @@ def test_sample_belongs_to_scaled_manifold(name, method, shape, nested):
     manifold.assert_check_point_on_manifold(sample)
     assert geoopt.ManifoldParameter(sample).manifold is manifold
     assert geoopt.ManifoldParameter(sample, manifold=manifold).manifold is manifold
+    assert sample.is_leaf
+    assert sample.detach_() is sample
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -102,9 +104,10 @@ def test_sampling_values_and_generator_are_preserved(name):
 
 
 class CachedPointManifold(geoopt.Euclidean):
-    def __init__(self):
+    def __init__(self, parameter=False):
         super().__init__(ndim=1)
-        self.cached = geoopt.ManifoldTensor(
+        tensor_type = geoopt.ManifoldParameter if parameter else geoopt.ManifoldTensor
+        self.cached = tensor_type(
             torch.ones(3, dtype=torch.float64), manifold=self, requires_grad=True
         )
 
@@ -112,17 +115,101 @@ class CachedPointManifold(geoopt.Euclidean):
         return self.cached
 
 
-def test_delegated_sampler_preserves_autograd_and_base_metadata():
-    base = CachedPointManifold()
+@pytest.mark.parametrize("parameter", [False, True])
+@pytest.mark.parametrize("nested", [False, True])
+def test_delegated_leaf_sampler_preserves_leaf_and_base_metadata(parameter, nested):
+    base = CachedPointManifold(parameter=parameter)
     manifold = geoopt.Scaled(base, 2).double()
+    if nested:
+        manifold = geoopt.Scaled(manifold, 3).double()
+    sample = manifold.sample_point()
+
+    assert type(sample) is type(base.cached)
+    assert sample.manifold is manifold
+    assert base.cached.manifold is base
+    assert sample is not base.cached
+    assert sample.data_ptr() == base.cached.data_ptr()
+    assert sample.is_leaf
+    assert sample.requires_grad
+    geoopt.optim.RiemannianAdam([sample])
+    sample.sum().backward()
+    torch.testing.assert_close(sample.grad, torch.ones_like(sample))
+    assert base.cached.grad is None
+    assert sample.detach_() is sample
+    assert base.cached.requires_grad
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_delegated_nonleaf_sampler_preserves_autograd_and_base_metadata(nested):
+    base = CachedPointManifold()
+    source = base.cached
+    base.cached = (source * 2).as_subclass(geoopt.ManifoldTensor)
+    base.cached.manifold = base
+    manifold = geoopt.Scaled(base, 2).double()
+    if nested:
+        manifold = geoopt.Scaled(manifold, 3).double()
     sample = manifold.sample_point()
 
     assert sample.manifold is manifold
     assert base.cached.manifold is base
     assert sample is not base.cached
-    assert sample.data_ptr() == base.cached.data_ptr()
+    assert not sample.is_leaf
+    torch.testing.assert_close(sample, base.cached)
     sample.sum().backward()
-    torch.testing.assert_close(base.cached.grad, torch.ones_like(base.cached))
+    torch.testing.assert_close(source.grad, torch.full_like(source, 2))
+    assert sample.detach_() is sample
+    assert base.cached.grad_fn is not None
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_delegated_method_keeps_another_manifold_binding(nested):
+    base = CachedPointManifold()
+    other = CachedPointManifold()
+    base.other_sample = other.sample_point
+    manifold = geoopt.Scaled(base, 2)
+    if nested:
+        manifold = geoopt.Scaled(manifold, 3)
+
+    assert manifold.other_sample() is other.cached
+    assert other.cached.manifold is other
+    assert base.cached.manifold is base
+
+
+@pytest.mark.parametrize("product", [False, True])
+@pytest.mark.parametrize("scale", [1, 3])
+@pytest.mark.parametrize("nested", [False, True])
+def test_adam_uses_base_component_normalization(product, scale, nested):
+    base = geoopt.Euclidean(ndim=1)
+    if product:
+        base = geoopt.ProductManifold((base, 1), (geoopt.Euclidean(ndim=1), 1))
+    manifold = geoopt.Scaled(base, scale).double()
+    if nested:
+        manifold = geoopt.Scaled(manifold, 2).double()
+        scale *= 2
+    parameter = geoopt.ManifoldParameter(
+        manifold.random(2, dtype=torch.float64, generator=torch.Generator().manual_seed(5))
+    )
+    initial = parameter.detach().clone()
+    parameter.grad = torch.tensor([1.0, 10.0], dtype=torch.float64)
+    optimizer = geoopt.optim.RiemannianAdam([parameter], lr=0.1, eps=0)
+    optimizer.step()
+
+    torch.testing.assert_close(parameter, initial - 0.1 / scale)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_scaled_product_sample_unpacks_components(nested):
+    base = make_manifold("ProductManifold")
+    manifold = geoopt.Scaled(base, 2).double()
+    if nested:
+        manifold = geoopt.Scaled(manifold, 3).double()
+    sample = manifold.random(4, 5, dtype=torch.float64)
+    sphere, euclidean = sample.unpack_tensor()
+
+    assert sphere.shape == (4, 3)
+    assert euclidean.shape == (4, 2)
+    torch.testing.assert_close(sphere, sample[..., :3])
+    torch.testing.assert_close(euclidean, sample[..., 3:])
 
 
 def test_delegated_plain_tensor_method_is_unchanged():
