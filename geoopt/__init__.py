@@ -27,6 +27,7 @@ from .manifolds import (
     Scaled,
     Lorentz,
     ProperVelocity,
+    HyperbolicPolar,
     BirkhoffPolytope,
     SymmetricPositiveDefinite,
     UpperHalf,
