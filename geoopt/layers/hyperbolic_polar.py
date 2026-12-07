@@ -21,6 +21,11 @@ https://arxiv.org/abs/2609.32899
 Xianglong Shi, Ziheng Chen, Yunhan Jiang, Nicu Sebe. Intrinsic Lorentz Neural Network. ICLR 2026.
 https://arxiv.org/abs/2602.23981
 
+Ziheng Chen, Yue Song, Xiaojun Wu, Nicu Sebe. Gyrogroup Batch Normalization. ICLR 2025.
+https://openreview.net/forum?id=d1NWq4PjJW
+
+Ziheng Chen, Zihan Su, Bernhard Schölkopf, Nicu Sebe. Proper Velocity Neural Networks. ICLR 2026.
+
 Weize Chen, Xu Han, Yankai Lin, Hexu Zhao, Zhiyuan Liu, Peng Li, Maosong Sun, Jie Zhou. Fully
 Hyperbolic Neural Networks. ACL 2022. https://arxiv.org/abs/2105.14686
 """
@@ -206,6 +211,216 @@ class HyperbolicPolarPLFC(torch.nn.Module):
             torch.nn.init.zeros_(self.bias)
 
 
+class GyroHyperbolicPolarBatchNorm(torch.nn.Module):
+    r"""
+    Gyrogroup batch normalization on :class:`geoopt.HyperbolicPolar`.
+
+    The polar form of :class:`geoopt.layers.GyroLorentzBatchNorm`, the normalization of
+    `Gyrogroup Batch Normalization`_, with the same parameters:
+
+    .. math::
+
+        \tilde{x}_i = \beta \oplus \left(\frac{e^{s}}{\sqrt{\sigma^2 + \epsilon}} \otimes
+        (\ominus \mu \oplus x_i)\right),
+
+    where :math:`\mu` is the Lorentz centroid and :math:`\sigma^2` the mean squared geodesic
+    distance to it. All dimensions except the last one are batch dimensions. Gyro scalar
+    multiplication scales the radius, :math:`t \otimes (r, u) = (t r, u)`. The running mean is
+    moved along the geodesic towards the batch mean by ``momentum``; it and the bias
+    :math:`\beta` are points of the manifold.
+
+    Parameters
+    ----------
+    num_features : int
+        dimension of the directions, points have ``num_features + 1`` entries
+    manifold : geoopt.HyperbolicPolar
+        manifold of inputs and outputs, defaults to ``geoopt.HyperbolicPolar()``
+    eps : float
+        added to the variance for numerical stability
+    momentum : float
+        momentum of the running statistics
+    affine : bool
+        learn the bias :math:`\beta` and the log scale :math:`s`
+    track_running_stats : bool
+        keep running statistics for evaluation
+
+    Notes
+    -----
+    The bias is stored at the origin, where :meth:`geoopt.HyperbolicPolar.egrad2rgrad` keeps
+    only the radial component of its gradient, so its first optimizer step is along its stored
+    direction.
+
+
+    .. _Gyrogroup Batch Normalization:
+        https://openreview.net/forum?id=d1NWq4PjJW
+    """
+
+    def __init__(
+        self,
+        num_features,
+        *,
+        manifold=None,
+        eps=1e-5,
+        momentum=0.1,
+        affine=True,
+        track_running_stats=True,
+    ):
+        super().__init__()
+        if num_features < 1:
+            raise ValueError("num_features must be positive")
+
+        self.num_features = num_features
+        self.manifold = manifold if manifold is not None else geoopt.HyperbolicPolar()
+        self.eps = eps
+        self.momentum = momentum
+        self.affine = affine
+        self.track_running_stats = track_running_stats
+
+        if affine:
+            self.bias = geoopt.ManifoldParameter(
+                self.manifold.origin(num_features + 1), manifold=self.manifold
+            )
+            self.log_scale = torch.nn.Parameter(torch.zeros(()))
+        else:
+            self.register_parameter("bias", None)
+            self.register_parameter("log_scale", None)
+
+        if track_running_stats:
+            self.register_buffer("running_mean", self.manifold.origin(num_features + 1).detach())
+            self.register_buffer("running_var", torch.ones(()))
+        else:
+            self.register_buffer("running_mean", None)
+            self.register_buffer("running_var", None)
+
+    def forward(self, input):
+        _check_last_dim(input, self.num_features + 1)
+
+        if self.training or not self.track_running_stats:
+            mean, var = self._compute_batch_stats(input)
+            if self.training and self.track_running_stats:
+                self._update_running_stats(mean, var)
+        else:
+            mean = self.running_mean
+            var = self.running_var
+
+        centered = self.manifold.gyroadd(self.manifold.gyroinv(mean), input)
+        factor = torch.rsqrt(var + self.eps)
+        if self.affine:
+            factor = self.log_scale.exp() * factor
+        output = self.manifold.gyroscalar(factor, centered)
+        if self.affine:
+            output = self.manifold.gyroadd(self.bias, output)
+        return output
+
+    def _compute_batch_stats(self, input):
+        reducedim = list(range(input.dim() - 1))
+        mean = self.manifold.centroid(input, reducedim=reducedim)
+        var = self.manifold.dispersion(input, mean, reducedim=reducedim)
+        return mean, var
+
+    @torch.no_grad()
+    def _update_running_stats(self, mean, var):
+        direction = self.manifold.logmap(self.running_mean, mean)
+        new_mean = self.manifold.expmap(self.running_mean, self.momentum * direction)
+        self.running_mean.copy_(new_mean)
+        self.running_var.mul_(1 - self.momentum).add_(self.momentum * var.detach())
+
+    def extra_repr(self):
+        return (
+            f"num_features={self.num_features}, "
+            f"eps={self.eps}, "
+            f"momentum={self.momentum}, "
+            f"affine={self.affine}, "
+            f"track_running_stats={self.track_running_stats}"
+        )
+
+
+class FrechetGyroHyperbolicPolarBatchNorm(GyroHyperbolicPolarBatchNorm):
+    r"""
+    Gyrogroup batch normalization with Fréchet statistics on :class:`geoopt.HyperbolicPolar`
+    (Chen et al., 2026, Sec. 5.4).
+
+    The polar form of :class:`geoopt.layers.GyroProperVelocityBatchNorm`, the normalization of
+    `Gyrogroup Batch Normalization <https://openreview.net/forum?id=d1NWq4PjJW>`__, with the same
+    parameters:
+
+    .. math::
+
+        \tilde{x}_i = \beta \oplus \left(\frac{e^{s}}{\sqrt{\sigma^2 + \epsilon}} \otimes
+        (\ominus \mu \oplus x_i)\right)
+
+    where :math:`\mu` is the Fréchet mean of the batch, computed with Karcher flow
+    (:meth:`geoopt.HyperbolicPolar.frechet_mean`), and :math:`\sigma^2` its Fréchet variance. All
+    dimensions except the last one are treated as batch dimensions. By default the batch
+    statistics are constants in the backward pass; with ``differentiable_stats=True`` gradients
+    also flow through the Karcher flow and the variance.
+
+    Parameters
+    ----------
+    num_features : int
+        dimension of the directions, points have ``num_features + 1`` entries
+    manifold : geoopt.HyperbolicPolar
+        manifold of inputs and outputs, defaults to ``geoopt.HyperbolicPolar()``
+    eps : float
+        added to the variance for numerical stability
+    momentum : float
+        momentum of the running statistics
+    affine : bool
+        learn the bias :math:`\beta` and scale :math:`s`
+    track_running_stats : bool
+        keep running statistics for evaluation
+    max_iter : int
+        maximum number of Karcher flow iterations for the Fréchet mean
+    tol : float
+        tolerance of the Karcher flow
+    differentiable_stats : bool
+        backpropagate through the batch statistics
+
+    Notes
+    -----
+    The bias is stored at the origin, where :meth:`geoopt.HyperbolicPolar.egrad2rgrad` keeps
+    only the radial component of its gradient, so its first optimizer step is along its stored
+    direction.
+    """
+
+    def __init__(
+        self,
+        num_features,
+        *,
+        manifold=None,
+        eps=1e-5,
+        momentum=0.1,
+        affine=True,
+        track_running_stats=True,
+        max_iter=100,
+        tol=1e-6,
+        differentiable_stats=False,
+    ):
+        super().__init__(
+            num_features,
+            manifold=manifold,
+            eps=eps,
+            momentum=momentum,
+            affine=affine,
+            track_running_stats=track_running_stats,
+        )
+        self.max_iter = max_iter
+        self.tol = tol
+        self.differentiable_stats = differentiable_stats
+
+    def _compute_batch_stats(self, input):
+        reducedim = list(range(input.dim() - 1))
+        with torch.set_grad_enabled(self.differentiable_stats and torch.is_grad_enabled()):
+            mean = self.manifold.frechet_mean(
+                input, reducedim=reducedim, max_iter=self.max_iter, tol=self.tol
+            )
+            var = self.manifold.dispersion(input, mean, reducedim=reducedim)
+        return mean, var
+
+    def extra_repr(self):
+        return super().extra_repr() + f", differentiable_stats={self.differentiable_stats}"
+
+
 class HyperbolicPolarFC(torch.nn.Module):
     r"""
     Fully connected layer of Bdeir et al. (2024) on :class:`geoopt.HyperbolicPolar`, with an
@@ -344,5 +559,110 @@ class HyperbolicPolarFC(torch.nn.Module):
                 torch.nn.init.zeros_(param)
 
 
+class HyperbolicPolarBatchNorm(torch.nn.Module):
+    r"""
+    Batch normalization of Bdeir et al. (2024) on :class:`geoopt.HyperbolicPolar`.
+
+    .. math::
+
+        \tilde{x}_i = \beta \oplus \left(\frac{\gamma}{\bar{d} + \epsilon} \otimes
+        (\ominus \mu \oplus x_i)\right), \qquad
+        \bar{d} = \frac{1}{N} \sum_i d(\mu, x_i).
+
+    For an input of shape ``(N, n + 1)``, :math:`\mu` is the Lorentz centroid of the batch; for
+    ``(N, ..., n + 1)`` it is the centroid over the batch of the centroids of each sample over
+    the middle dimensions. The paper writes the map as
+    :math:`\operatorname{Exp}_\beta \operatorname{PT}_{0 \to \beta}(\gamma / (\bar{d} + \epsilon)\,
+    \operatorname{PT}_{\mu \to 0} \operatorname{Log}_\mu x_i)`, the same map: the gyro translation
+    :math:`\ominus \mu \oplus \cdot` is the boost that carries :math:`\mu` to the origin, whose
+    differential at :math:`\mu` is that parallel transport. The output keeps a mean distance
+    :math:`|\gamma| \bar{d} / (\bar{d} + \epsilon)` to :math:`\beta`. The running mean is the
+    centroid of itself and the batch mean with weights ``1 - momentum`` and ``momentum``, and
+    the running :math:`\bar{d}` is an exponential average.
+
+    Parameters
+    ----------
+    num_features : int
+        dimension of the directions, points have ``num_features + 1`` entries
+    manifold : geoopt.HyperbolicPolar
+        manifold of inputs and outputs, defaults to ``geoopt.HyperbolicPolar()``
+    eps : float
+        added to the mean distance
+    momentum : float
+        momentum of the running statistics
+
+    Notes
+    -----
+    The bias is stored at the origin, where :meth:`geoopt.HyperbolicPolar.egrad2rgrad` keeps
+    only the radial component of its gradient, so its first optimizer step is along its stored
+    direction.
+
+    Examples
+    --------
+    >>> import torch, geoopt.layers
+    >>> manifold = geoopt.HyperbolicPolar()
+    >>> norm = geoopt.layers.HyperbolicPolarBatchNorm(3, manifold=manifold)
+    >>> norm(manifold.random(8, 5, 4)).shape
+    torch.Size([8, 5, 4])
+    """
+
+    def __init__(self, num_features, *, manifold=None, eps=1e-5, momentum=0.1):
+        super().__init__()
+        if num_features < 1:
+            raise ValueError("num_features must be positive")
+
+        self.num_features = num_features
+        self.manifold = manifold if manifold is not None else geoopt.HyperbolicPolar()
+        self.eps = eps
+        self.momentum = momentum
+
+        self.bias = geoopt.ManifoldParameter(
+            self.manifold.origin(num_features + 1), manifold=self.manifold
+        )
+        self.gamma = torch.nn.Parameter(torch.ones(()))
+        self.register_buffer("running_mean", self.manifold.origin(num_features + 1).detach())
+        self.register_buffer("running_var", torch.ones(()))
+
+    def forward(self, input):
+        _check_last_dim(input, self.num_features + 1)
+        if input.dim() < 2:
+            raise ValueError("expected input with a batch dimension")
+
+        if self.training:
+            mean = self._batch_mean(input)
+            centered = self.manifold.gyroadd(self.manifold.gyroinv(mean), input)
+            var = centered.narrow(-1, 0, 1).mean()
+            self._update_running_stats(mean, var)
+        else:
+            centered = self.manifold.gyroadd(self.manifold.gyroinv(self.running_mean), input)
+            var = self.running_var
+
+        output = self.manifold.gyroscalar(self.gamma / (var + self.eps), centered)
+        return self.manifold.gyroadd(self.bias, output)
+
+    def _batch_mean(self, input):
+        if input.dim() > 2:
+            input = input.reshape(input.size(0), -1, input.size(-1))
+            input = self.manifold.centroid(input, reducedim=[1])
+        return self.manifold.centroid(input, reducedim=[0])
+
+    @torch.no_grad()
+    def _update_running_stats(self, mean, var):
+        means = torch.stack((self.running_mean, mean.detach()))
+        weights = means.new_tensor((1 - self.momentum, self.momentum))
+        self.running_mean.copy_(self.manifold.centroid(means, weights))
+        self.running_var.mul_(1 - self.momentum).add_(self.momentum * var.detach())
+
+    def extra_repr(self):
+        return (
+            f"num_features={self.num_features}, "
+            f"eps={self.eps}, "
+            f"momentum={self.momentum}"
+        )
+
+
 PolarPLFC = HyperbolicPolarPLFC
+GyroPolarBN = GyroHyperbolicPolarBatchNorm
+FrechetGyroPolarBN = FrechetGyroHyperbolicPolarBatchNorm
 PolarFC = HyperbolicPolarFC
+PolarBN = HyperbolicPolarBatchNorm
