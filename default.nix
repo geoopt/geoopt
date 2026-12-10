@@ -1,42 +1,43 @@
 {
   pkgs ? import <nixpkgs> { },
-  lib ? pkgs.lib,
-  ...
 }:
 let
   inherit (pkgs) python3Packages;
-  inherit (pkgs.lib.fileset) gitTracked intersection toSource;
+  src = pkgs.lib.fileset.toSource {
+    root = ./.;
+    fileset = pkgs.lib.fileset.gitTracked ./.;
+  };
 in
 python3Packages.buildPythonPackage {
-  format = "pyproject";
   pname = "geoopt";
-  version = "5.1.0";
+  version = "0.5.1";
+  format = "pyproject";
+  inherit src;
+
   build-system = [
     python3Packages.flit-core
   ];
-  src = toSource {
-    root = ./.;
-    fileset = gitTracked ./.;
-  };
+
   dependencies = with python3Packages; [
     torch
-    scipy
     numpy
+    scipy
   ];
-  nativeBuildInputs = with python3Packages; [
-    pytestCheckHook
-  ];
+
   nativeCheckInputs = with python3Packages; [
-    pytest-cov
-    pytest-html
-    black
-    coveralls
-    twine
-    wheel
-    seaborn
-    pydocstyle
-    pylint
-    sphinx
-    matplotlib
+    pytestCheckHook
+    pytest
   ];
+
+  enabledTestPaths = [
+    "geoopt"
+    "tests"
+  ];
+  pytestFlags = [ "--doctest-modules" ];
+
+  meta = {
+    description = "Riemannian optimization in PyTorch";
+    homepage = "https://github.com/geoopt/geoopt";
+    license = pkgs.lib.licenses.asl20;
+  };
 }
