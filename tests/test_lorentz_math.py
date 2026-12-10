@@ -271,3 +271,59 @@ def test_parallel_transport_a_b(a, b, k):
     vu_0 = man.inner(v_0, u_0, keepdim=True)
 
     np.testing.assert_allclose(vu_0, vu_1, atol=1e-5, rtol=1e-5)
+
+
+def _points_at_varied_radii(k, n=100, d=10):
+    # float64 points whose space parts range from near the origin to a few sqrt(k) away
+    x = torch.randn(n, d + 1, dtype=torch.float64)
+    x = x / x.norm(dim=-1, keepdim=True)
+    x = x * 3 * torch.rand(n, 1, dtype=torch.float64) * torch.sqrt(k)
+    return lorentz.math.project(x, k=k)
+
+
+def test_exterior_angle_is_pi_minus_interior_angle(k):
+    # in the triangle (origin, x, y) the interior angle at x is the angle between
+    # logmap(x, origin) and logmap(x, y)
+    k = k.double()
+    x = _points_at_varied_radii(k)
+    y = _points_at_varied_radii(k)
+    origin = lorentz.Lorentz(k=k).origin(x.shape, dtype=x.dtype)
+    u = lorentz.math.logmap(x, origin, k=k)
+    v = lorentz.math.logmap(x, y, k=k)
+    cos = lorentz.math.inner(u, v) / (lorentz.math.norm(u) * lorentz.math.norm(v))
+    interior = torch.acos(cos.clamp(-1, 1))
+
+    angle = lorentz.math.exterior_angle(x, y, k)
+    assert angle.shape == x.shape[:-1]
+    np.testing.assert_allclose(angle, np.pi - interior, atol=1e-6)
+
+
+def test_half_aperture_matches_poincare_cone(k):
+    # Ganea et al. (2018) define the cone at p in the unit Poincare ball (curvature -1) by
+    # psi(p) = arcsin(K (1 - |p|^2) / |p|). Angles are unchanged by x -> x / sqrt(k), which
+    # maps the hyperboloid of curvature -1/k onto the one of curvature -1.
+    k = k.double()
+    x = _points_at_varied_radii(k)
+    min_radius = 0.1
+    p = lorentz.math.lorentz_to_poincare(x / torch.sqrt(k), k=torch.ones_like(k))
+    p_norm = p.norm(dim=-1)
+    sin_psi = min_radius * (1 - p_norm**2) / p_norm
+    defined = sin_psi < 1 - 1e-6  # the cone is undefined close to the origin
+    assert defined.any()
+
+    aperture = lorentz.math.half_aperture(x, k, min_radius=min_radius)
+    assert aperture.shape == x.shape[:-1]
+    np.testing.assert_allclose(aperture[defined], torch.asin(sin_psi[defined]), atol=1e-6)
+
+
+def test_cone_angles_along_other_dim(k):
+    k = k.double()
+    x = _points_at_varied_radii(k)
+    y = _points_at_varied_radii(k)
+    xt, yt = x.movedim(-1, 0), y.movedim(-1, 0)
+    np.testing.assert_allclose(
+        lorentz.math.exterior_angle(xt, yt, k, dim=0), lorentz.math.exterior_angle(x, y, k)
+    )
+    np.testing.assert_allclose(
+        lorentz.math.half_aperture(xt, k, dim=0), lorentz.math.half_aperture(x, k)
+    )
