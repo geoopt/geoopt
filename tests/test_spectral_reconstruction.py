@@ -2,6 +2,7 @@ import pytest
 import torch
 
 from geoopt import linalg
+from geoopt.linalg import batch_linalg
 
 
 def _positive_matrix(batch_shape, dtype):
@@ -83,3 +84,46 @@ def test_spectral_functions_accept_transposed_and_empty_batches():
     inverse_root, root = linalg.sym_inv_sqrtm2(empty)
     assert root.shape == empty.shape
     assert inverse_root.shape == empty.shape
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("batch_shape", [(), (2, 3)])
+@pytest.mark.parametrize("paired", [False, True])
+def test_scripted_and_python_reconstruction_values_and_gradients(dtype, batch_shape, paired):
+    matrix = _positive_matrix(batch_shape, dtype)
+    if batch_shape:
+        matrix = matrix.transpose(0, 1)
+        assert not matrix.is_contiguous()
+    identity = torch.eye(4, dtype=dtype).expand_as(matrix)
+    expected_gradient = identity
+    if paired:
+        inverse = torch.linalg.inv(matrix)
+        expected_gradient = identity - inverse @ inverse
+
+    scripted = (
+        linalg.sym_inv_sqrtm2 if paired else batch_linalg._sym_funcm_impl(torch.sqrt)
+    )
+    # TorchScript retains the original Python implementation for torch.compile inlining.
+    python_impl = scripted._torchdynamo_inline
+    assert callable(python_impl)
+    tolerance = 2e-5 if dtype == torch.float32 else 1e-11
+    results = []
+    for reconstruct in (scripted, python_impl):
+        argument = matrix.detach().clone().requires_grad_()
+        values = reconstruct(argument)
+        if not paired:
+            values = (values,)
+        root = values[-1]
+        torch.testing.assert_close(root @ root, matrix, rtol=tolerance, atol=tolerance)
+        if paired:
+            torch.testing.assert_close(
+                values[0] @ root, identity, rtol=tolerance, atol=tolerance
+            )
+        loss = sum(value.square().sum() for value in values)
+        gradient = torch.autograd.grad(loss, argument)[0]
+        torch.testing.assert_close(
+            gradient, expected_gradient, rtol=tolerance, atol=tolerance
+        )
+        results.append((tuple(value.detach() for value in values), gradient))
+
+    torch.testing.assert_close(results[0], results[1], rtol=tolerance, atol=tolerance)
