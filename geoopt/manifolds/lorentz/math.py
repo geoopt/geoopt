@@ -1,11 +1,10 @@
 from typing import List, Optional
 
-import torch.jit
+import torch
 
 from ...utils import drop_dims
 
 
-@torch.jit.script
 def arcosh(x: torch.Tensor):
     dtype = x.dtype
     z = torch.sqrt(torch.clamp_min(x.double().pow(2) - 1.0, 1e-15))
@@ -38,7 +37,6 @@ def inner(u, v, *, keepdim=False, dim=-1):
     return _inner(u, v, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _inner(u, v, keepdim: bool = False, dim: int = -1):
     d = u.size(dim) - 1
     uv = u * v
@@ -75,7 +73,6 @@ def inner0(v, *, k, keepdim=False, dim=-1):
     return _inner0(v, k=k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _inner0(v, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     res = -v.narrow(dim, 0, 1) * torch.sqrt(k)
     if keepdim is False:
@@ -104,7 +101,6 @@ def pairwise_inner(U, V, *, dim=-1):
     return _pairwise_inner(U, V, dim=dim)
 
 
-@torch.jit.script
 def _pairwise_inner(U, V, dim: int = -1):
     d = U.size(dim) - 1
     U_time = U.narrow(dim, 0, 1)
@@ -148,7 +144,6 @@ def dist(x, y, *, k, keepdim=False, dim=-1):
     return _dist(x, y, k=k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _dist(x, y, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     d = -_inner(x, y, dim=dim, keepdim=keepdim)
     return torch.sqrt(k) * arcosh(d / k)
@@ -179,7 +174,6 @@ def dist0(x, *, k, keepdim=False, dim=-1):
     return _dist0(x, k=k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _dist0(x, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     d = -_inner0(x, k=k, dim=dim, keepdim=keepdim)
     return torch.sqrt(k) * arcosh(d / k)
@@ -208,7 +202,6 @@ def cdist(X, Y, *, k):
     return _cdist(X, Y, k=k)
 
 
-@torch.jit.script
 def _cdist(X, Y, k: torch.Tensor):
     D = -_pairwise_inner(X, Y, dim=-1)
     return torch.sqrt(k) * arcosh(D / k)
@@ -239,7 +232,6 @@ def project(x, *, k, dim=-1):
     return _project(x, k=k, dim=dim)
 
 
-@torch.jit.script
 def _project(x, k: torch.Tensor, dim: int = -1):
     dn = x.size(dim) - 1
     left_ = torch.sqrt(
@@ -250,7 +242,6 @@ def _project(x, k: torch.Tensor, dim: int = -1):
     return proj
 
 
-@torch.jit.script
 def _project_space(x, k: torch.Tensor, dim: int = -1):
     left_ = torch.sqrt(k + torch.norm(x, p=2, dim=dim, keepdim=True) ** 2)
     return torch.cat((left_, x), dim=dim)
@@ -280,7 +271,6 @@ def project_polar(x, *, k, dim=-1):
     return _project_polar(x, k=k, dim=dim)
 
 
-@torch.jit.script
 def _project_polar(x, k: torch.Tensor, dim: int = -1):
     dn = x.size(dim) - 1
     d = x.narrow(dim, 0, dn)
@@ -322,7 +312,6 @@ def project_u(x, v, *, k, dim=-1):
     return _project_u(x, v, k=k, dim=dim)
 
 
-@torch.jit.script
 def _project_u(x, v, k: torch.Tensor, dim: int = -1):
     return v.addcmul(_inner(x, v, dim=dim, keepdim=True), x / k)
 
@@ -352,7 +341,6 @@ def norm(u, *, keepdim=False, dim=-1):
     return _norm(u, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _norm(u, keepdim: bool = False, dim: int = -1):
     return torch.sqrt(torch.clamp_min(_inner(u, u, keepdim=keepdim, dim=dim), 1e-8))
 
@@ -385,7 +373,6 @@ def expmap(x, u, *, k, dim=-1):
     return _expmap(x, u, k=k, dim=dim)
 
 
-@torch.jit.script
 def _expmap(x, u, k: torch.Tensor, dim: int = -1):
     nomin = _norm(u, keepdim=True, dim=dim)
     p = (
@@ -416,7 +403,6 @@ def expmap0(u, *, k, dim=-1):
     return _expmap0(u, k, dim=dim)
 
 
-@torch.jit.script
 def _expmap0(u, k: torch.Tensor, dim: int = -1):
     nomin = _norm(u, keepdim=True, dim=dim)
     l_v = torch.cosh(nomin / torch.sqrt(k)) * torch.sqrt(k)
@@ -464,7 +450,6 @@ def logmap(x, y, *, k, dim=-1):
     return _logmap(x, y, k=k, dim=dim)
 
 
-@torch.jit.script
 def _logmap(x, y, k, dim: int = -1):
     dist_ = _dist(x, y, k=k, dim=dim, keepdim=True)
     nomin = y + 1.0 / k * _inner(x, y, keepdim=True, dim=dim) * x
@@ -493,7 +478,6 @@ def logmap0(y, *, k, dim=-1):
     return _logmap0(y, k=k, dim=dim)
 
 
-@torch.jit.script
 def _logmap0(y, k, dim: int = -1):
     dist_ = _dist0(y, k=k, dim=dim, keepdim=True)
     nomin_ = 1.0 / k * _inner0(y, k=k, keepdim=True, dim=dim) * torch.sqrt(k)
@@ -524,7 +508,6 @@ def logmap0back(x, *, k, dim=-1):
     return _logmap0back(x, k=k, dim=dim)
 
 
-@torch.jit.script
 def _logmap0back(x, k, dim: int = -1):
     dist_ = _dist0(x, k=k, dim=dim, keepdim=True)
     nomin_ = 1.0 / k * _inner0(x, k=k, keepdim=True, dim=dim) * x
@@ -563,7 +546,6 @@ def egrad2rgrad(x, grad, *, k, dim=-1):
     return _egrad2rgrad(x, grad, k=k, dim=dim)
 
 
-@torch.jit.script
 def _egrad2rgrad(x, grad, k, dim: int = -1):
     # Apply the inverse Minkowski metric without modifying ``grad`` in place:
     # it is often ``param.grad`` itself.
@@ -598,7 +580,6 @@ def parallel_transport(x, y, v, *, k, dim=-1):
     return _parallel_transport(x, y, v, k=k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport(x, y, v, k, dim: int = -1):
     # On the upper sheet, k - <x, y>_L >= 2*k, including coincident points.
     # This avoids the cancellation and norm floor in the logmap/distance formula.
@@ -630,7 +611,6 @@ def parallel_transport0(y, v, *, k, dim=-1):
     return _parallel_transport0(y, v, k=k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport0(y, v, k, dim: int = -1):
     origin = torch.zeros_like(y)
     origin.narrow(dim, 0, 1).copy_(torch.sqrt(k))
@@ -662,7 +642,6 @@ def parallel_transport0back(x, v, *, k, dim: int = -1):
     return _parallel_transport0back(x, v, k=k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport0back(x, v, k, dim: int = -1):
     origin = torch.zeros_like(x)
     origin.narrow(dim, 0, 1).copy_(torch.sqrt(k))
@@ -692,7 +671,6 @@ def gyroadd(x, y, *, k, dim=-1):
     return _gyroadd(x, y, k=k, dim=dim)
 
 
-@torch.jit.script
 def _gyroadd(x, y, k: torch.Tensor, dim: int = -1):
     d = x.size(dim) - 1
     x_t = x.narrow(dim, 0, 1)
@@ -747,7 +725,6 @@ def gyroinv(x, *, dim=-1):
     return _gyroinv(x, dim=dim)
 
 
-@torch.jit.script
 def _gyroinv(x, dim: int = -1):
     d = x.size(dim) - 1
     return torch.cat((x.narrow(dim, 0, 1), -x.narrow(dim, 1, d)), dim=dim)
@@ -780,7 +757,6 @@ def gyroscalar(r, x, *, k, dim=-1):
     return _gyroscalar(r, x, k=k, dim=dim)
 
 
-@torch.jit.script
 def _gyroscalar(r, x, k: torch.Tensor, dim: int = -1):
     d = x.size(dim) - 1
     x_t = x.narrow(dim, 0, 1)
@@ -944,7 +920,6 @@ def geodesic_unit(t, x, u, *, k):
     return _geodesic_unit(t, x, u, k=k)
 
 
-@torch.jit.script
 def _geodesic_unit(t, x, u, k):
     return (
         torch.cosh(t / torch.sqrt(k)) * x
@@ -984,7 +959,6 @@ def half_aperture(x, k, dim=-1, min_radius=0.1, eps=1e-8):
     return _half_aperture(x, k, dim, min_radius, eps)
 
 
-@torch.jit.script
 def _half_aperture(x, k, dim: int = -1, min_radius: float = 0.1, eps: float = 1e-8):
     dn = x.size(dim) - 1
     denom = torch.norm(x.narrow(dim, 1, dn), dim=dim) + eps
@@ -1026,7 +1000,6 @@ def exterior_angle(x, y, k, dim=-1, eps=1e-8):
     return _exterior_angle(x, y, k, dim, eps)
 
 
-@torch.jit.script
 def _exterior_angle(x, y, k, dim: int = -1, eps: float = 1e-8):
     dn = x.size(dim) - 1
     xyk = _inner(x, y, keepdim=True, dim=dim) / k
