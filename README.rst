@@ -1,7 +1,7 @@
 geoopt
 ======
 
-|Python Package Index| |Read The Docs| |Build Status| |Coverage Status| |Codestyle Black| |Gitter|
+|Python Package Index| |Read The Docs| |Build Status| |Nix| |Coverage Status| |Codestyle Black| |Gitter|
 
 Manifold aware ``pytorch.optim``.
 
@@ -141,6 +141,8 @@ ETH: 0x008319973D4017414FdF5B3beF1369bA78275C6A
    :alt: Documentation Status
 .. |Build Status| image:: https://github.com/geoopt/geoopt/actions/workflows/testing.yml/badge.svg?branch=master
    :target: https://github.com/geoopt/geoopt/actions/workflows/testing.yml
+.. |Nix| image:: https://github.com/geoopt/geoopt/actions/workflows/nix.yml/badge.svg?branch=master
+   :target: https://github.com/geoopt/geoopt/actions/workflows/nix.yml
 .. |Coverage Status| image:: https://codecov.io/gh/geoopt/geoopt/branch/master/graph/badge.svg?token=HOI5LD0VWF
    :target: https://codecov.io/gh/geoopt/geoopt
 .. |Codestyle Black| image:: https://img.shields.io/badge/code%20style-black-000000.svg
