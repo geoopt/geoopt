@@ -51,7 +51,9 @@ dev = [
 ]
 
 rtd = [
-    "matplotlib"
+    "matplotlib",
+    "seaborn",
+    "sphinx"
 ]
 
 [tool.ruff]
