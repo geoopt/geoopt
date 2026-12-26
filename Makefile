@@ -12,7 +12,7 @@ help:
 
 sphinx-check:
 	@printf "Checking sphinx build...\n"
-	SPHINXOPTS=-W make -C docs -f Makefile clean html
+	make -C docs -f Makefile clean html SPHINXOPTS=-W
 	@printf "\033[1;34mSphinx passes!\033[0m\n\n"
 
 linter-check:  # Check geoopt with ruff
