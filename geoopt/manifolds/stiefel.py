@@ -180,6 +180,15 @@ class CanonicalStiefel(Stiefel):
     def _transp_follow_one(
         self, x: torch.Tensor, v: torch.Tensor, *, u: torch.Tensor
     ) -> torch.Tensor:
+        if 2 * x.shape[-1] < x.shape[-2]:
+            u = u - 0.5 * x @ (x.transpose(-1, -2) @ u)
+            x = x.expand_as(u)
+            left = torch.cat((u, x), dim=-1)
+            right = torch.cat((x.transpose(-1, -2), -u.transpose(-1, -2)), dim=-2)
+            # Woodbury applies the Cayley transform without an n-by-n matrix.
+            lhs = -0.5 * (right @ left)
+            lhs = lhs + torch.eye(lhs.shape[-1], dtype=lhs.dtype, device=lhs.device)
+            return v + left @ torch.linalg.solve(lhs, right @ v)
         a = self._amat(x, u)
         rhs = v + 1 / 2 * a @ v
         lhs = -1 / 2 * a
@@ -210,7 +219,7 @@ class CanonicalStiefel(Stiefel):
         return u - x @ linalg.sym(x.transpose(-1, -2) @ u)
 
     def egrad2rgrad(self, x: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
-        return u - x @ u.transpose(-1, -2) @ x
+        return u - x @ (u.transpose(-1, -2) @ x)
 
     def retr(self, x: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
         return self._transp_follow_one(x, x, u=u)
@@ -266,9 +275,8 @@ class EuclideanStiefel(Stiefel):
         eye[..., torch.arange(utu.shape[-2]), torch.arange(utu.shape[-2])] += 1
         logw = linalg.block_matrix(((xtu, -utu), (eye, xtu)))
         w = linalg.expm(logw)
-        z = torch.cat((linalg.expm(-xtu), torch.zeros_like(utu)), dim=-2)
-        y = torch.cat((x, u), dim=-1) @ w @ z
-        return y
+        w = w[..., :, : x.shape[-1]] @ linalg.expm(-xtu)
+        return torch.cat((x, u), dim=-1) @ w
 
 
 class EuclideanStiefelExact(EuclideanStiefel):

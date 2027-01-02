@@ -5,11 +5,20 @@ import torch.jit
 from ...utils import drop_dims
 
 
-@torch.jit.script
 def arcosh(x: torch.Tensor):
     dtype = x.dtype
-    z = torch.sqrt(torch.clamp_min(x.double().pow(2) - 1.0, 1e-15))
-    return torch.log(x + z).to(dtype)
+    x = x.double()
+    large = x > 2.0
+    near = torch.where(large, 2.0, x)
+    far = torch.where(large, x, 2.0)
+    near_value = torch.log(near + torch.sqrt(torch.clamp_min(near.square() - 1.0, 1e-15)))
+    far_value = torch.log(far) + torch.log1p(torch.sqrt(1.0 - far.reciprocal().square()))
+    return torch.where(large, far_value, near_value).to(dtype)
+
+
+# Retain the eager kernel for comparison with TorchScript at the branch boundary.
+_arcosh_eager = arcosh
+arcosh = torch.jit.script(arcosh)
 
 
 def inner(u, v, *, keepdim=False, dim=-1):
@@ -197,8 +206,6 @@ def cdist(X, Y, *, k):
         Batch of points on Hyperboloid, shape (..., B2, D)
     k : tensor
         manifold negative curvature
-    dim : int
-        reduction dimension
 
     Returns
     -------
@@ -260,13 +267,13 @@ def project_polar(x, *, k, dim=-1):
     r"""
     Projection on the Hyperboloid from polar coordinates.
 
-    ... math::
-        \pi((\mathbf{d}, r))=(\sqrt{k} \sinh (r/\sqrt{k}) \mathbf{d}, \cosh (r / \sqrt{k}))
+    .. math::
+        \pi((\mathbf{d}, r))=(\sqrt{k} \cosh (r/\sqrt{k}), \sqrt{k} \sinh (r/\sqrt{k}) \mathbf{d})
 
     Parameters
     ----------
     x: tensor
-        point in Rn
+        unit spatial direction followed by the radial distance
     k: tensor
         hyperboloid negative curvature
     dim : int
@@ -287,7 +294,7 @@ def _project_polar(x, k: torch.Tensor, dim: int = -1):
     r = x.narrow(dim, -1, 1)
     res = torch.cat(
         (
-            torch.cosh(r / torch.sqrt(k)),
+            torch.sqrt(k) * torch.cosh(r / torch.sqrt(k)),
             torch.sqrt(k) * torch.sinh(r / torch.sqrt(k)) * d,
         ),
         dim=dim,
@@ -875,8 +882,12 @@ def lorentz_dispersion(
         mean squared Lorentz tangent norm
     """
     reducedim = _default_reducedim(x, reducedim, dim)
-    u = _logmap(mean, x, k=k, dim=dim)
-    sqnorm = _inner(u, u, keepdim=False, dim=dim).clamp_min(0.0)
+    if len(reducedim) > 0 and mean.dim() == x.dim() - len(reducedim):
+        for d in reducedim:
+            mean = mean.unsqueeze(d)
+    dim_neg = (dim % x.dim()) - x.dim()
+    u = _logmap(mean, x, k=k, dim=dim_neg)
+    sqnorm = _inner(u, u, keepdim=False, dim=dim_neg).clamp_min(0.0)
     reducedim = _reducedim_without_manifold(reducedim, x.dim(), dim)
     if len(reducedim) > 0:
         sqnorm = sqnorm.mean(dim=reducedim, keepdim=keepdim)
