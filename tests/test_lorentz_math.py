@@ -256,6 +256,49 @@ def test_lorentz_centroid_and_dispersion(a, k):
     assert torch.isfinite(a.grad).all()
 
 
+@pytest.mark.parametrize("shape", [(2, 5, 4), (3, 3, 4)])
+def test_lorentz_dispersion_keepdim_false_reducedim(shape, k):
+    man = lorentz.Lorentz(k=k)
+    x = man.projx(torch.randn(*shape, dtype=k.dtype))
+    mean = man.lorentz_centroid(x, reducedim=[1])
+    mean_keepdim = man.lorentz_centroid(x, reducedim=[1], keepdim=True)
+
+    disp = man.lorentz_dispersion(x, mean, reducedim=[1])
+    expected = man.lorentz_dispersion(x, mean_keepdim, reducedim=[1])
+    per_batch = torch.stack(
+        [man.lorentz_dispersion(x[i], mean[i], reducedim=[0]) for i in range(shape[0])]
+    )
+
+    assert disp.shape == (shape[0],)
+    torch.testing.assert_close(disp, expected, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(disp, per_batch, atol=1e-5, rtol=1e-5)
+
+
+def test_lorentz_dispersion_nonlast_manifold_dim(k):
+    man = lorentz.Lorentz(k=k)
+    x = man.projx(torch.randn(4, 5, 3, dtype=k.dtype), dim=1)
+    mean = man.lorentz_centroid(x, reducedim=[0], dim=1)
+    mean_keepdim = man.lorentz_centroid(x, reducedim=[0], dim=1, keepdim=True)
+
+    disp = man.lorentz_dispersion(x, mean, reducedim=[0], dim=1)
+    expected = man.lorentz_dispersion(x, mean_keepdim, reducedim=[0], dim=1)
+
+    assert disp.shape == (3,)
+    torch.testing.assert_close(disp, expected, atol=1e-5, rtol=1e-5)
+
+
+def test_lorentz_dispersion_broadcast_single_mean(k):
+    man = lorentz.Lorentz(k=k)
+    x = man.projx(torch.randn(2, 5, 4, dtype=k.dtype))
+    origin = man.origin(4, dtype=k.dtype).detach()
+
+    disp = man.lorentz_dispersion(x, origin, reducedim=[1])
+    expected = man.lorentz_dispersion(x, origin.view(1, 1, 4), reducedim=[1])
+
+    assert disp.shape == (2,)
+    torch.testing.assert_close(disp, expected, atol=1e-5, rtol=1e-5)
+
+
 def test_parallel_transport_a_b(a, b, k):
     man = lorentz.Lorentz(k=k)
     v_0 = torch.rand_like(a)
