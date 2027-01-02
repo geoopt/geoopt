@@ -189,7 +189,8 @@ def test_reference_gaussian_transform(name, method, shape, device):
             identity = torch.eye(shape[-1], dtype=upper.dtype, device=device)
             expected = torch.linalg.solve(upper + 1j * identity, upper - 1j * identity)
     elif name == "Lorentz":
-        expected = manifold.expmap0(noise / noise.norm(dim=-1, keepdim=True))
+        noise[..., 0] = 0
+        expected = manifold.expmap0(noise / (shape[-1] - 1) ** 0.5)
     elif method == "wrapped_normal":
         # Conformal metric g_mu = lambda_mu^2 I, Algorithm 1 of Mathieu et al.
         mean = kwargs["mean"]
