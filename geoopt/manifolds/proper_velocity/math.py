@@ -16,7 +16,7 @@ Ziheng Chen, Zihan Su, Bernhard Schölkopf, Nicu Sebe. Proper Velocity Neural Ne
 
 from typing import List, Optional
 
-import torch.jit
+import torch
 
 from ...utils import drop_dims
 from ..lorentz.math import _default_reducedim, _reducedim_without_manifold
@@ -49,12 +49,10 @@ __all__ = [
 ]
 
 
-@torch.jit.script
 def _sqnorm(x, dim: int = -1):
     return (x * x).sum(dim=dim, keepdim=True)
 
 
-@torch.jit.script
 def _dot(x, y, dim: int = -1):
     return (x * y).sum(dim=dim, keepdim=True)
 
@@ -84,12 +82,10 @@ def beta(x, *, k, dim=-1):
     return _beta(x, k, dim=dim)
 
 
-@torch.jit.script
 def _beta(x, k: torch.Tensor, dim: int = -1):
     return torch.rsqrt(1.0 + _sqnorm(x, dim=dim) / k)
 
 
-@torch.jit.script
 def _inv_beta_minus_one(x, k: torch.Tensor, dim: int = -1):
     # 1 / beta - 1 = sqrt(1 + t) - 1 = t / (sqrt(1 + t) + 1), stable for small t
     t = _sqnorm(x, dim=dim) / k
@@ -130,7 +126,6 @@ def inner(x, u, v, *, k, keepdim=False, dim=-1):
     return _inner(x, u, v, k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _inner(x, u, v, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     res = _dot(u, v, dim=dim) - _dot(x, u, dim=dim) * _dot(x, v, dim=dim) / (
         k + _sqnorm(x, dim=dim)
@@ -165,7 +160,6 @@ def norm(x, u, *, k, keepdim=False, dim=-1):
     return _norm(x, u, k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _norm(x, u, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     return torch.sqrt(_inner(x, u, u, k, keepdim=keepdim, dim=dim).clamp_min(1e-30))
 
@@ -197,7 +191,6 @@ def egrad2rgrad(x, grad, *, k, dim=-1):
     return _egrad2rgrad(x, grad, k, dim=dim)
 
 
-@torch.jit.script
 def _egrad2rgrad(x, grad, k: torch.Tensor, dim: int = -1):
     return grad + _dot(x, grad, dim=dim) / k * x
 
@@ -230,7 +223,6 @@ def gyroadd(x, y, *, k, dim=-1):
     return _gyroadd(x, y, k, dim=dim)
 
 
-@torch.jit.script
 def _gyroadd(x, y, k: torch.Tensor, dim: int = -1):
     bx = _beta(x, k, dim=dim)
     coef = bx / (1.0 + bx) * _dot(x, y, dim=dim) / k + _inv_beta_minus_one(y, k, dim=dim)
@@ -309,7 +301,6 @@ def expmap0(u, *, k, dim=-1):
     return _expmap0(u, k, dim=dim)
 
 
-@torch.jit.script
 def _expmap0(u, k: torch.Tensor, dim: int = -1):
     sqrt_k = torch.sqrt(k)
     u_norm = torch.norm(u, p=2, dim=dim, keepdim=True)
@@ -345,7 +336,6 @@ def logmap0(y, *, k, dim=-1):
     return _logmap0(y, k, dim=dim)
 
 
-@torch.jit.script
 def _logmap0(y, k: torch.Tensor, dim: int = -1):
     sqrt_k = torch.sqrt(k)
     y_norm = torch.norm(y, p=2, dim=dim, keepdim=True)
@@ -382,7 +372,6 @@ def dist0(y, *, k, keepdim=False, dim=-1):
     return _dist0(y, k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _dist0(y, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     sqrt_k = torch.sqrt(k)
     return sqrt_k * torch.asinh(torch.norm(y, p=2, dim=dim, keepdim=keepdim) / sqrt_k)
@@ -415,7 +404,6 @@ def parallel_transport0(y, v, *, k, dim=-1):
     return _parallel_transport0(y, v, k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport0(y, v, k: torch.Tensor, dim: int = -1):
     by = _beta(y, k, dim=dim)
     return v + by / (1.0 + by) * _dot(y, v, dim=dim) / k * y
@@ -448,7 +436,6 @@ def parallel_transport0back(x, v, *, k, dim=-1):
     return _parallel_transport0back(x, v, k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport0back(x, v, k: torch.Tensor, dim: int = -1):
     bx = _beta(x, k, dim=dim)
     return v - bx * bx / (1.0 + bx) * _dot(x, v, dim=dim) / k * x
@@ -481,7 +468,6 @@ def expmap(x, u, *, k, dim=-1):
     return _expmap(x, u, k, dim=dim)
 
 
-@torch.jit.script
 def _expmap(x, u, k: torch.Tensor, dim: int = -1):
     return _gyroadd(x, _expmap0(_parallel_transport0back(x, u, k, dim=dim), k, dim=dim), k, dim=dim)
 
@@ -513,7 +499,6 @@ def logmap(x, y, *, k, dim=-1):
     return _logmap(x, y, k, dim=dim)
 
 
-@torch.jit.script
 def _logmap(x, y, k: torch.Tensor, dim: int = -1):
     return _parallel_transport0(x, _logmap0(_gyroadd(-x, y, k, dim=dim), k, dim=dim), k, dim=dim)
 
@@ -543,7 +528,6 @@ def dist(x, y, *, k, keepdim=False, dim=-1):
     return _dist(x, y, k, keepdim=keepdim, dim=dim)
 
 
-@torch.jit.script
 def _dist(x, y, k: torch.Tensor, keepdim: bool = False, dim: int = -1):
     return _dist0(_gyroadd(-x, y, k, dim=dim), k, keepdim=keepdim, dim=dim)
 
@@ -582,7 +566,6 @@ def parallel_transport(x, y, v, *, k, dim=-1):
     return _parallel_transport(x, y, v, k, dim=dim)
 
 
-@torch.jit.script
 def _parallel_transport(x, y, v, k: torch.Tensor, dim: int = -1):
     x0 = torch.sqrt(k + _sqnorm(x, dim=dim))
     y0 = torch.sqrt(k + _sqnorm(y, dim=dim))
@@ -621,7 +604,6 @@ def gyration(a, b, x, *, k, dim=-1):
     return _gyration(a, b, x, k, dim=dim)
 
 
-@torch.jit.script
 def _gyration(a, b, x, k: torch.Tensor, dim: int = -1):
     v = _parallel_transport0(-b, x, k, dim=dim)
     v = _parallel_transport(-b, a, v, k, dim=dim)

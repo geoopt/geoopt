@@ -1,6 +1,6 @@
 import itertools
 from typing import Tuple, Any, Union, List
-import torch.jit
+import torch
 import functools
 import operator
 import geoopt
@@ -47,23 +47,19 @@ def prod(items):
     return functools.reduce(operator.mul, items, 1)
 
 
-@torch.jit.script
 def sign(x):
     return torch.sign(x.sign() + 0.5)
 
 
-@torch.jit.script
 def sabs(x, eps: float = 1e-15):
     return x.abs().add_(eps)
 
 
-@torch.jit.script
 def clamp_abs(x, eps: float = 1e-15):
     s = sign(x)
     return s * sabs(x, eps=eps)
 
 
-@torch.jit.script
 def idx2sign(idx: int, dim: int, neg: bool = True):
     """
     Unify idx to be negative or positive, that helps in cases of broadcasting.
@@ -90,7 +86,6 @@ def idx2sign(idx: int, dim: int, neg: bool = True):
         return idx % dim
 
 
-@torch.jit.script
 def drop_dims(tensor: torch.Tensor, dims: List[int]):
     # Workaround to drop several dims in :func:`torch.squeeze`.
     seen: int = 0
@@ -100,7 +95,6 @@ def drop_dims(tensor: torch.Tensor, dims: List[int]):
     return tensor
 
 
-@torch.jit.script
 def list_range(end: int):
     res: List[int] = []
     for d in range(end):
@@ -108,7 +102,6 @@ def list_range(end: int):
     return res
 
 
-@torch.jit.script
 def canonical_dims(dims: List[int], maxdim: int):
     result: List[int] = []
     for idx in dims:

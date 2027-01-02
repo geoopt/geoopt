@@ -2,7 +2,6 @@ import torch
 
 from .base import Manifold
 from .. import linalg
-import torch.jit
 from ..tensor import ManifoldTensor
 from ..utils import make_tuple, size2shape
 
@@ -216,7 +215,6 @@ class BirkhoffPolytope(Manifold):
         return ManifoldTensor(eye, manifold=self)
 
 
-@torch.jit.script
 def proj_doubly_stochastic(
     x, max_iter: int = 300, eps: float = 1e-12, tol: float = 1e-5
 ):
@@ -237,7 +235,6 @@ def proj_doubly_stochastic(
     return y
 
 
-@torch.jit.script
 def proj_tangent(x, u):
     assert x.shape[-2:] == u.shape[-2:], "Wrong shapes"
     x, u = torch.broadcast_tensors(x, u)
