@@ -21,11 +21,13 @@ from .stereographic import (
 from .product import ProductManifold, StereographicProductManifold
 from .lorentz import Lorentz
 from .proper_velocity import ProperVelocity
+from .hyperbolic_polar import HyperbolicPolar
 from .scaled import Scaled
 from . import (
     stereographic,
     birkhoff_polytope,
     euclidean,
+    hyperbolic_polar,
     product,
     proper_velocity,
     scaled,

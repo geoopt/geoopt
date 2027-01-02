@@ -35,6 +35,7 @@ manifold_shapes = {
     geoopt.manifolds.UpperHalf: (3, 3),
     geoopt.manifolds.BoundedDomain: (3, 3),
     geoopt.manifolds.ProperVelocity: (3,),
+    geoopt.manifolds.HyperbolicPolar: (4,),
 }
 
 
@@ -183,6 +184,22 @@ def proper_velocity_case():
     v = ev.clone()
     for k in [1.0, 0.5]:
         manifold = geoopt.ProperVelocity(k=k).to(dtype=torch.float64)
+        x = geoopt.ManifoldTensor(x, manifold=manifold)
+        case = UnaryCase(shape, x, ex, v, ev, manifold)
+        yield case
+
+
+def hyperbolic_polar_case():
+    torch.manual_seed(42)
+    shape = manifold_shapes[geoopt.manifolds.HyperbolicPolar]
+    ex = torch.randn(*shape, dtype=torch.float64)
+    ev = torch.randn(*shape, dtype=torch.float64)
+    direction = ex[1:] / ex[1:].norm()
+    sign = torch.sign(ex[0])
+    x = torch.cat((ex[:1].abs(), sign * direction))
+    v = torch.cat((ev[:1], ev[1:] - (ev[1:] @ x[1:]) * x[1:]))
+    for k in [1.0, 0.5]:
+        manifold = geoopt.HyperbolicPolar(k=k).to(dtype=torch.float64)
         x = geoopt.ManifoldTensor(x, manifold=manifold)
         case = UnaryCase(shape, x, ex, v, ev, manifold)
         yield case
@@ -432,6 +449,7 @@ def scaled(request):
         upper_half_case(),
         bounded_domain_case(),
         proper_velocity_case(),
+        hyperbolic_polar_case(),
     ),
     ids=lambda case: case.manifold.__class__.__name__,
 )
