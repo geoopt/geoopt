@@ -49,7 +49,7 @@ class Lorentz(Manifold):
         quad_form = -x.narrow(dim, 0, 1) + x.narrow(dim, 1, dn).sum(
             dim=dim, keepdim=True
         )
-        ok = torch.allclose(quad_form, -self.k, atol=atol, rtol=rtol)
+        ok = torch.allclose(quad_form, -self.k.to(quad_form.dtype), atol=atol, rtol=rtol)
         if not ok:
             reason = f"'x' minkowski quadratic form is not equal to {-self.k.item()}"
         else:
@@ -60,7 +60,7 @@ class Lorentz(Manifold):
         self, x: torch.Tensor, u: torch.Tensor, *, atol=1e-5, rtol=1e-5, dim=-1
     ) -> Tuple[bool, Optional[str]]:
         inner_ = math.inner(u, x, dim=dim)
-        ok = torch.allclose(inner_, torch.zeros(1), atol=atol, rtol=rtol)
+        ok = torch.allclose(inner_, inner_.new_zeros((1,)), atol=atol, rtol=rtol)
         if not ok:
             reason = "Minkowski inner produt is not equal to zero"
         else:
