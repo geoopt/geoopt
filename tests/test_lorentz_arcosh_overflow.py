@@ -4,7 +4,22 @@ import geoopt
 import pytest
 import torch
 
-from geoopt.manifolds.lorentz.math import arcosh
+from geoopt.manifolds.lorentz.math import _arcosh_eager, arcosh
+
+
+@pytest.mark.parametrize("kernel", [_arcosh_eager, arcosh], ids=["eager", "scripted"])
+def test_arcosh_mixed_branches_at_switch(kernel):
+    # A scripted clamp previously lost the derivative at exactly 2.
+    eps = torch.finfo(torch.float64).eps
+    values = [2.0 - eps, 2.0, 2.0 + 2 * eps, 1e300]
+    x = torch.tensor(values, dtype=torch.float64, requires_grad=True)
+    result = kernel(x)
+    expected = torch.tensor([math.acosh(v) for v in values], dtype=x.dtype)
+    torch.testing.assert_close(result, expected, rtol=2e-15, atol=0)
+    gradient = torch.autograd.grad(result.sum(), x)[0]
+    # Scale before comparing so the reference never needs to square 1e300.
+    scaled = torch.tensor([1 / math.sqrt(1 - (1 / v) ** 2) for v in values], dtype=x.dtype)
+    torch.testing.assert_close(gradient * x, scaled, rtol=2e-14, atol=0)
 
 
 @pytest.mark.parametrize("value", [1e150, 1e154, 1e155, 1e200, 1e300, 1.7976931348623157e308])

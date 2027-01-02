@@ -5,7 +5,6 @@ import torch.jit
 from ...utils import drop_dims
 
 
-@torch.jit.script
 def arcosh(x: torch.Tensor):
     dtype = x.dtype
     x = x.double()
@@ -15,6 +14,11 @@ def arcosh(x: torch.Tensor):
     near_value = torch.log(near + torch.sqrt(torch.clamp_min(near.square() - 1.0, 1e-15)))
     far_value = torch.log(far) + torch.log1p(torch.sqrt(1.0 - far.reciprocal().square()))
     return torch.where(large, far_value, near_value).to(dtype)
+
+
+# Retain the eager kernel for comparison with TorchScript at the branch boundary.
+_arcosh_eager = arcosh
+arcosh = torch.jit.script(arcosh)
 
 
 def inner(u, v, *, keepdim=False, dim=-1):
