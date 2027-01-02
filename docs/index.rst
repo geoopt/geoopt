@@ -20,6 +20,11 @@ API
    extended
    devguide
 
+Examples
+========
+
+* :download:`Draw a geodesic in the Poincaré ball <../examples/poincare_geodesic.py>`
+
 Indices and tables
 ==================
 
