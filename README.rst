@@ -55,16 +55,16 @@ points on a certain manifold
 -  ``.proj_()`` - inplace projection on the manifold.
 -  ``.proju(u)`` - project vector ``u`` on the tangent space. You need
    to project all vectors for all methods below.
--  ``.egrad2rgrad(u)`` - project gradient ``u`` on Riemannian manifold
+-  ``x.manifold.egrad2rgrad(x, u)`` - convert the Euclidean gradient ``u``
+   to the Riemannian gradient at ``x``
 -  ``.inner(u, v=None)`` - inner product at this point for two
    **tangent** vectors at this point. The passed vectors are not
    projected, they are assumed to be already projected.
 -  ``.retr(u)`` - retraction map following vector ``u``
 -  ``.expmap(u)`` - exponential map following vector ``u`` (if expmap is not available in closed form, best approximation is used)
--  ``.transp(v, u)`` - transport vector ``v``  with direction ``u``
--  ``.retr_transp(v, u)`` - transport ``self``, vector ``v``
-   (and possibly more vectors) with direction ``u``
-   (returns are plain tensors)
+-  ``.transp(y, v)`` - transport tangent vector ``v`` to the point ``y``
+-  ``.retr_transp(u, v)`` - retract along ``u`` and transport ``v`` to
+   the resulting point, returning both the point and the transported vector
 
 Manifolds
 ~~~~~~~~~
