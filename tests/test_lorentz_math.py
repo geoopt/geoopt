@@ -67,6 +67,14 @@ def test_randn_mean(k):
     np.testing.assert_allclose(a, torch.zeros_like(a), atol=1e-1, rtol=1e-1)
 
 
+@pytest.mark.parametrize("std", [0.1, 2.0])
+def test_randn_std(k, std):
+    man = lorentz.Lorentz(k=k)
+    a = man.random_normal(4000, 3, std=std, dtype=k.dtype).detach()
+    sqdist = man.dist0(a).square().mean()
+    np.testing.assert_allclose(sqdist, std**2, rtol=0.1)
+
+
 def test_origin(k):
     man = lorentz.Lorentz(k=k)
     a = man.origin(10, 10).detach()

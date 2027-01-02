@@ -266,11 +266,15 @@ class Lorentz(Manifold):
             raise ValueError(
                 "`dtype` does not match the projector `dtype`, set the `dtype` arguement to None"
             )
+        size = size2shape(*size)
         tens = (
-            torch.randn(*size, device=self.k.device, dtype=self.k.dtype, generator=generator)
-            * std + mean
+            torch.randn(size, device=self.k.device, dtype=self.k.dtype, generator=generator)
+            * std
+            / max(size[-1] - 1, 1) ** 0.5
+            + mean
         )
-        tens /= tens.norm(dim=-1, keepdim=True)
+        # a tangent vector at the origin has a zero time coordinate
+        tens.narrow(-1, 0, 1).zero_()
         return geoopt.ManifoldTensor(self.expmap0(tens), manifold=self)
 
     def origin(
