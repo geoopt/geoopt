@@ -87,13 +87,9 @@ class SparseRiemannianSGD(OptimMixin, SparseMixin, torch.optim.Optimizer):
                             "SparseRiemannianAdam does not support sparse gradients, use RiemannianAdam instead"
                         )
                     # select rows that contain gradient
-                    rows = grad.coalesce().indices()[0].unique()
+                    rows, row_grad = self._sparse_grad_rows(grad)
                     state = self.state[point]
 
-                    # State initialization
-                    if len(state) == 0:
-                        if momentum > 0:
-                            state["momentum_buffer"] = grad.to_dense().clone()
                     if isinstance(point, (ManifoldParameter, ManifoldTensor)):
                         manifold = point.manifold
                     else:
@@ -101,13 +97,17 @@ class SparseRiemannianSGD(OptimMixin, SparseMixin, torch.optim.Optimizer):
 
                     full_point = point
                     # only nonzero rows are required to make an update
-                    grad = grad.index_select(0, rows).to_dense()
+                    grad = row_grad
                     point = point[rows]
 
                     grad = manifold.egrad2rgrad(point, grad)
                     if momentum > 0:
-                        momentum_buffer = state["momentum_buffer"][rows]
-                        momentum_buffer.mul_(momentum).add_(grad, alpha=1 - dampening)
+                        if "momentum_buffer" not in state:
+                            state["momentum_buffer"] = torch.zeros_like(full_point)
+                            momentum_buffer = grad.clone()
+                        else:
+                            momentum_buffer = state["momentum_buffer"][rows]
+                            momentum_buffer.mul_(momentum).add_(grad, alpha=1 - dampening)
                         if nesterov:
                             grad = grad.add_(momentum_buffer, alpha=momentum)
                         else:

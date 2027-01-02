@@ -1,0 +1,33 @@
+name: Nix
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - "**.py"
+      - "pyproject.toml"
+      - "**.nix"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    branches: [ master ]
+    paths:
+      - "**.py"
+      - "pyproject.toml"
+      - "**.nix"
+      - ".github/workflows/nix.yml"
+  schedule:
+    - cron: "0 0 * * 0"
+
+jobs:
+  # Informational only: nixpkgs-unstable is a rolling channel and can break without any change here.
+  nix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+    - uses: DeterminateSystems/nix-installer-action@v23
+    - name: Build and test
+      run: nix-build -I nixpkgs=channel:nixpkgs-unstable
+    - name: Build sdist and wheel
+      run: nix-build dist.nix -I nixpkgs=channel:nixpkgs-unstable
