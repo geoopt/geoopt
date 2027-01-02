@@ -79,7 +79,13 @@ class Lorentz(Manifold):
     def cdist(self, X: torch.Tensor, Y: torch.Tensor) -> torch.Tensor:
         return math.cdist(X, Y, k=self.k)
 
-    def norm(self, u: torch.Tensor, *, keepdim=False, dim=-1) -> torch.Tensor:
+    def norm(
+        self, x: torch.Tensor = None, u: torch.Tensor = None, *, keepdim=False, dim=-1
+    ) -> torch.Tensor:
+        if u is None:
+            u = x
+        if u is None:
+            raise TypeError("norm() missing required tangent vector 'u'")
         return math.norm(u, keepdim=keepdim, dim=dim)
 
     def egrad2rgrad(self, x: torch.Tensor, u: torch.Tensor, *, dim=-1) -> torch.Tensor:

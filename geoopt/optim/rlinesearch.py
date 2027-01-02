@@ -340,8 +340,10 @@ class RiemannianLineSearch(OptimMixin, torch.optim.Optimizer):
         if not self.compute_derphi:
             raise ValueError("Cannot call _derphi if self.compute_derphi=False!")
 
-        # Call _phi to compute gradients; Does nothing if _phi was
-        # already called with this stepsize during this step
+        # Scalar losses can be cached for several trials, but gradients only
+        # belong to the most recently evaluated trial.
+        if step_size != self._last_step:
+            self._step_size_dic.pop(step_size, None)
         self._phi(step_size)
 
         derphi = 0
@@ -565,13 +567,14 @@ class RiemannianLineSearch(OptimMixin, torch.optim.Optimizer):
             with torch.no_grad():  # Take suggested step
                 point.copy_(new_point)
 
-        for group in self.param_groups:
-            group["step"] += 1
-            if (
-                group["stabilize"] is not None
-                and group["step"] % group["stabilize"] == 0
-            ):
-                self.stabilize_group(group)
+        if step_size is not None and not no_step:
+            for group in self.param_groups:
+                group["step"] += 1
+                if (
+                    group["stabilize"] is not None
+                    and group["step"] % group["stabilize"] == 0
+                ):
+                    self.stabilize_group(group)
 
         # Update loss value
         if step_size is not None:
@@ -585,6 +588,7 @@ class RiemannianLineSearch(OptimMixin, torch.optim.Optimizer):
             return -new_loss
         return new_loss
 
+    @torch.no_grad()
     def stabilize_group(self, group):
         for p in group["params"]:
             if not isinstance(p, (ManifoldParameter, ManifoldTensor)):
@@ -594,6 +598,7 @@ class RiemannianLineSearch(OptimMixin, torch.optim.Optimizer):
                 continue
             manifold = p.manifold
             p.copy_(manifold.projx(p))
+            self._grads_computed = False
 
 
 #################################################################################

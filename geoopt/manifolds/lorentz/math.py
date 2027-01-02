@@ -5,11 +5,20 @@ import torch.jit
 from ...utils import drop_dims
 
 
-@torch.jit.script
 def arcosh(x: torch.Tensor):
     dtype = x.dtype
-    z = torch.sqrt(torch.clamp_min(x.double().pow(2) - 1.0, 1e-15))
-    return torch.log(x + z).to(dtype)
+    x = x.double()
+    large = x > 2.0
+    near = torch.where(large, 2.0, x)
+    far = torch.where(large, x, 2.0)
+    near_value = torch.log(near + torch.sqrt(torch.clamp_min(near.square() - 1.0, 1e-15)))
+    far_value = torch.log(far) + torch.log1p(torch.sqrt(1.0 - far.reciprocal().square()))
+    return torch.where(large, far_value, near_value).to(dtype)
+
+
+# Retain the eager kernel for comparison with TorchScript at the branch boundary.
+_arcosh_eager = arcosh
+arcosh = torch.jit.script(arcosh)
 
 
 def inner(u, v, *, keepdim=False, dim=-1):
@@ -197,8 +206,6 @@ def cdist(X, Y, *, k):
         Batch of points on Hyperboloid, shape (..., B2, D)
     k : tensor
         manifold negative curvature
-    dim : int
-        reduction dimension
 
     Returns
     -------
@@ -260,13 +267,13 @@ def project_polar(x, *, k, dim=-1):
     r"""
     Projection on the Hyperboloid from polar coordinates.
 
-    ... math::
-        \pi((\mathbf{d}, r))=(\sqrt{k} \sinh (r/\sqrt{k}) \mathbf{d}, \cosh (r / \sqrt{k}))
+    .. math::
+        \pi((\mathbf{d}, r))=(\sqrt{k} \cosh (r/\sqrt{k}), \sqrt{k} \sinh (r/\sqrt{k}) \mathbf{d})
 
     Parameters
     ----------
     x: tensor
-        point in Rn
+        unit spatial direction followed by the radial distance
     k: tensor
         hyperboloid negative curvature
     dim : int
@@ -287,7 +294,7 @@ def _project_polar(x, k: torch.Tensor, dim: int = -1):
     r = x.narrow(dim, -1, 1)
     res = torch.cat(
         (
-            torch.cosh(r / torch.sqrt(k)),
+            torch.sqrt(k) * torch.cosh(r / torch.sqrt(k)),
             torch.sqrt(k) * torch.sinh(r / torch.sqrt(k)) * d,
         ),
         dim=dim,
@@ -565,7 +572,10 @@ def egrad2rgrad(x, grad, *, k, dim=-1):
 
 @torch.jit.script
 def _egrad2rgrad(x, grad, k, dim: int = -1):
-    grad.narrow(dim, 0, 1).mul_(-1)
+    # Apply the inverse Minkowski metric without modifying ``grad`` in place:
+    # it is often ``param.grad`` itself.
+    d = grad.size(dim) - 1
+    grad = torch.cat((-grad.narrow(dim, 0, 1), grad.narrow(dim, 1, d)), dim=dim)
     grad = grad.addcmul(_inner(x, grad, dim=dim, keepdim=True), x / k)
     return grad
 
@@ -957,6 +967,13 @@ def half_aperture(x, k, dim=-1, min_radius=0.1, eps=1e-8):
     r"""
     Half-aperture angle of the entailment cone with apex on point x.
 
+    .. math::
+
+        \operatorname{aper}(\mathbf{x}) = \arcsin\left(
+            \frac{2 r \sqrt{k}}{\|(x_1, \ldots, x_d)\|}\right)
+
+    where :math:`r` is ``min_radius``.
+
     Parameters
     ----------
     x : tensor
@@ -972,7 +989,7 @@ def half_aperture(x, k, dim=-1, min_radius=0.1, eps=1e-8):
     Returns
     -------
     tensor
-        half-aperture of entailment cones with values in `(0, pi/2)`.
+        half-aperture of entailment cones with values in :math:`(0, \pi/2)`.
     """
 
     return _half_aperture(x, k, dim, min_radius, eps)
@@ -981,8 +998,54 @@ def half_aperture(x, k, dim=-1, min_radius=0.1, eps=1e-8):
 @torch.jit.script
 def _half_aperture(x, k, dim: int = -1, min_radius: float = 0.1, eps: float = 1e-8):
     dn = x.size(dim) - 1
-    denom = torch.norm(x.narrow(dim, 1, dn), dim=-1) * torch.sqrt(k) + eps
-    return torch.asin(torch.clamp(2 * min_radius / denom, min=-1 + eps, max=1 - eps))
+    denom = torch.norm(x.narrow(dim, 1, dn), dim=dim) + eps
+    return torch.asin(
+        torch.clamp(2 * min_radius * torch.sqrt(k) / denom, min=-1 + eps, max=1 - eps)
+    )
+
+
+def exterior_angle(x, y, k, dim=-1, eps=1e-8):
+    r"""
+    Exterior angle at x of the hyperbolic triangle formed by the origin, x and y.
+
+    It is :math:`\pi` minus the interior angle at x, between the geodesics from x to the
+    origin and from x to y.
+
+    .. math::
+
+        \operatorname{ext}(\mathbf{x}, \mathbf{y}) = \arccos\left(
+            \frac{y_0 + \frac{1}{k}\langle\mathbf{x}, \mathbf{y}\rangle_{\mathcal{L}} x_0}
+            {\|(x_1, \ldots, x_d)\| \sqrt{\left(\frac{1}{k}
+            \langle\mathbf{x}, \mathbf{y}\rangle_{\mathcal{L}}\right)^2 - 1}}\right)
+
+    Parameters
+    ----------
+    x : tensor
+        point on Hyperboloid
+    y : tensor
+        point on Hyperboloid
+    k : tensor
+        manifold negative curvature
+    dim : int
+        reduction dimension for operations
+
+    Returns
+    -------
+    tensor
+        exterior angle of the triangle at x, with values in :math:`(0, \pi)`.
+    """
+    return _exterior_angle(x, y, k, dim, eps)
+
+
+@torch.jit.script
+def _exterior_angle(x, y, k, dim: int = -1, eps: float = 1e-8):
+    dn = x.size(dim) - 1
+    xyk = _inner(x, y, keepdim=True, dim=dim) / k
+    nom = y.narrow(dim, 0, 1) + xyk * x.narrow(dim, 0, 1)
+    x_space = torch.norm(x.narrow(dim, 1, dn), dim=dim, keepdim=True)
+    denom = torch.clamp(x_space * torch.sqrt(torch.clamp(xyk**2 - 1, min=eps)), min=eps)
+    angle = torch.acos(torch.clamp(nom / denom, min=-1 + eps, max=1 - eps))
+    return angle.squeeze(dim)
 
 
 def lorentz_to_poincare(x, k, dim=-1):
